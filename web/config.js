@@ -10,6 +10,7 @@ export default {
   pyParams: "EngravingParams",
   pyRender: "engrave_portrait",
   outputSuffix: "copperplate",
+  headline: "Engrave a portrait",
   busyText: "Engraving…",
   styles: [
     { name: "Classic", params: {} },

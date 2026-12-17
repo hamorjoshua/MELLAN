@@ -113,3 +113,13 @@ class EngravingQuality(unittest.TestCase):
         blank = render(photo, replace(self.params, isolate=True, bg_density=0))
         self.assertTrue(np.all(blank[:, :50] == 255))
         self.assertLess(blank[175:300, 175:300].mean(), 55)
+
+    def test_vignette_moves_with_subject_and_stays_on_paper(self):
+        cutout = np.zeros((200, 200, 4), np.uint8)
+        cutout[:, 106:156, 3] = 255
+        params = replace(self.params, work_dim=200, isolate=True, vignette=True, bg_density=1)
+        print_ = render(cutout, params)
+        # With a right-heavy subject, the horizontal oval extends from 22 to 198.
+        self.assertEqual(print_[100, 18], 255)
+        self.assertEqual(print_[100, 194], 0)
+        self.assertEqual(print_[100, 199], 255)
