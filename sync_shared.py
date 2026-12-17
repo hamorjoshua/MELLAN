@@ -12,7 +12,7 @@ SOURCE = "https://github.com/hamorjoshua/WARD.git"
 FILES = (
     "engraving_form.py", "models/yunet.onnx", "models/yunet.txt", "models/README.md",
     "engraving_core.py", "engraving_svg.py", "docs/ENGRAVING_ALGORITHMS.md",
-    "tests/browser.py", "tests/test_studio.py", "web/app.js", "web/build.py",
+    "tests/browser.py", "tests/test_studio.py", "tests/test_render_edges.py", "web/app.js", "web/build.py",
     "web/engine.py", "web/index.html", "web/make_icons.py", "web/preview.js",
     "web/regions.js", "web/styles.css", "web/sw.js", "web/worker.js",
 )
@@ -22,11 +22,16 @@ def hashes(files):
     return {path: hashlib.sha256(data).hexdigest() for path, data in files.items()}
 
 
-def check():
+def check(*, updating=False):
     lock = json.loads(LOCK.read_text())
-    actual = hashes({name: (ROOT / name).read_bytes() for name in FILES})
-    changed = [name for name in actual.keys() | lock["files"].keys()
-               if actual.get(name) != lock["files"].get(name)]
+    actual = hashes({name: (ROOT / name).read_bytes() for name in FILES
+                     if (ROOT / name).is_file()})
+    changed = {name for name in set(FILES) | lock["files"].keys()
+               if name not in actual or actual[name] != lock["files"].get(name)}
+    if updating:
+        # A newly allowlisted path can be created if the destination is free.
+        changed -= {name for name in FILES if name not in lock["files"]
+                    and not (ROOT / name).exists() and not (ROOT / name).is_symlink()}
     if changed:
         raise SystemExit("Shared files differ from WARD " + lock["commit"] + "\n"
                          + "\n".join(sorted(changed)) + "\nMake shared changes in WARD first.")
@@ -44,7 +49,7 @@ def snapshot(repository, revision):
 def update(repository=None):
     # Read an immutable Git tree, ignoring uncommitted edits. Never execute
     # fetched code. Only the allowlisted paths above may be updated.
-    old = check()
+    old = check(updating=True)
     if repository:
         commit, files = snapshot(repository, "HEAD")
     else:
@@ -58,7 +63,7 @@ def update(repository=None):
         print("Shared files are current.")
         return
     for name, data in files.items():
-        if old["files"][name] != new["files"][name]:
+        if old["files"].get(name) != new["files"][name]:
             print(name)
             (ROOT / name).write_bytes(data)
     LOCK.write_text(json.dumps(new, indent=2) + "\n")

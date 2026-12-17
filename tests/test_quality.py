@@ -3,6 +3,7 @@ import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -94,8 +95,10 @@ class EngravingQuality(unittest.TestCase):
         self.assertTrue(np.all(core.estimate_foreground_mask(tiny) == 1))
 
     def test_invalid_settings_are_rejected(self):
-        for settings in (dict(line_period=0), dict(print_scale=3), dict(work_dim=0)):
-            with self.assertRaises(ValueError):
+        for settings in (dict(line_period=0), dict(print_scale=3), dict(work_dim=0),
+                         dict(primary_angle=float("inf")), dict(detail=float("nan")),
+                         dict(detail=3), dict(technique="spiral", line_period=0.5)):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
                 render(self.ramp, replace(self.params, **settings))
 
     def test_cross_hatching_redistributes_ink_without_tonal_reversals(self):
@@ -138,6 +141,16 @@ class EngravingQuality(unittest.TestCase):
         self.assertGreater(small[:, -150:].mean(), small[:, :150].mean()+40)
         with self.assertRaises(ValueError):
             render(self.ramp, p, regions={"hair": core.Region(self.ramp, 15, 0.65)})
+
+    def test_spiral_keeps_the_curve_continuous_between_sample_batches(self):
+        p = replace(self.params, technique="spiral", guided=False)
+        with patch("copperplate_engraving.build_warp", side_effect=AssertionError("unused warp")):
+            expected_raster = render(self.ramp, p)
+            expected_svg = render(self.ramp, p, vector=True)
+            # One turn per batch exercises every seam, including both end caps.
+            with patch("copperplate_engraving._SPIRAL_BATCH_SAMPLES", 1):
+                np.testing.assert_array_equal(render(self.ramp, p), expected_raster)
+                self.assertEqual(render(self.ramp, p, vector=True), expected_svg)
 
     def test_techniques_preserve_distinct_stroke_patterns(self):
         results = [render(self.ramp, replace(self.params, technique=t)) for t in

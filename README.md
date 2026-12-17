@@ -22,6 +22,8 @@ white-line woodcut / scratchboard print.
 
 ## Quick start
 
+[Open the MELLAN studio](https://hamorjoshua.github.io/MELLAN/) to engrave a photo in your browser. To run the renderer locally:
+
 ```bash
 pip install -r requirements.txt
 python copperplate_engraving.py portrait.jpg engraving.png
@@ -200,8 +202,9 @@ python web/build.py                 # assembles _site/ (downloads pinned Pyodide
 python -m http.server -d _site 8000 # open http://localhost:8000
 ```
 
-**Deploy:** `.github/workflows/pages.yml` runs the tests, builds `_site/` and
-publishes it to GitHub Pages on every push to `main`. Enable it once under
+Pull requests targeting `main` run the Python tests, build the web app and
+exercise the studio in Chromium, including an offline reload and export.
+Pushes to `main` also publish the build to GitHub Pages. Enable it once under
 Settings → Pages → Source: **GitHub Actions**. The app is then served at
 `https://hamorjoshua.github.io/MELLAN/`.
 
