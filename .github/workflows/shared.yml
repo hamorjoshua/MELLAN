@@ -1,0 +1,24 @@
+name: Check shared engraving files
+on:
+  schedule:
+    - cron: "25 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare the pinned files with WARD main
+        run: |
+          python sync_shared.py --update
+          if ! git diff --quiet; then
+            git diff --stat
+            echo "::error::Shared changes available. Run python sync_shared.py --update and review the diff."
+            exit 1
+          fi

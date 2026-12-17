@@ -26,13 +26,14 @@ import argparse
 import sys
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-from engraving_core import (Photo, build_warp, estimate_foreground_mask, gblur,
-                            load_bgr, load_photo, prepare_photo, print_bands,
-                            recover_tones, resize_to_work_dim, smoothstep, to_bgr)
+from engraving_core import (Photo, add_region_args, build_warp, estimate_foreground_mask,
+                            gblur, load_bgr, load_photo, load_regions, prepare_photo,
+                            print_bands, recover_tones, resize_to_work_dim, smoothstep, subject_center, to_bgr)
 
 
 # --------------------------------------------------------------------------- #
@@ -95,7 +96,8 @@ def screen_widths(darkness, cross_from, deep_from):
 
 
 def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = False,
-                     *, prepared: Photo | None = None) -> np.ndarray:
+                     *, prepared: Photo | None = None,
+                     regions=None, vector: bool = False) -> np.ndarray | bytes:
     if p.work_dim <= 0 or p.line_period <= 0:
         raise ValueError("work_dim and line_period must be positive")
     if not 0 <= p.shadow_lift <= 1:
@@ -112,6 +114,7 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
     # The key line and a narrow margin of paper separate the two directions
     # of cutting at the silhouette, even for a pale shirt on a light wall.
     edge = gblur(photo.fg, 3.0)
+    center_x = subject_center(photo.fg) if p.vignette else w / 2
     density = np.clip(np.float32(p.bg_density), 0, 1)
     softness = max(p.aa / 0.14, 0.1)
 
@@ -134,7 +137,7 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
         key = smoothstep(0.15, 0.42, fg - border)
         paper *= 1 - key * 0.86
         if p.isolate and density > 0:
-            ruling = band.screen(p.bg_angle, p.line_period * 1.45, 0, density, softness)
+            ruling = band.screen(p.bg_angle, p.line_period * 1.45, 0, density, softness, background=True)
             background = 1 - ruling * (1 - smoothstep(0.07, 0.40, border))
         else:
             background = 1.0
@@ -142,14 +145,14 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
 
         if p.vignette:
             ax, ay = 0.44 * w, 0.47 * h
-            x = (band.x + 0.5 - 0.5 * w) / ax
+            x = (band.x + 0.5 - center_x) / ax
             y = (band.y + 0.5 - 0.5 * h) / ay
             distance = (1 - np.sqrt(x * x + y * y)) * min(ax, ay)
             inside = np.clip(distance * band.scale + 0.5, 0, 1)
             canvas = 1 - (1 - canvas) * inside
         return canvas
 
-    out = print_bands((h, w), p.print_scale, paint)
+    out = print_bands((h, w), p.print_scale, paint, regions=regions, vector=vector)
     if verbose:
         print(f"[mellan] engraving done ({time.time() - t0:.2f}s)")
     return out
@@ -163,7 +166,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="MELLAN: deterministic copperplate / banknote portrait engraving.")
     ap.add_argument("input", help="input portrait image")
-    ap.add_argument("output", help="output PNG path")
+    ap.add_argument("output", help="output PNG or SVG path")
+    add_region_args(ap)
     ap.add_argument("--work-dim", type=int, default=d.work_dim,
                     help="longest edge before print scaling (default %(default)s)")
     ap.add_argument("--line-period", type=float, default=d.line_period,
@@ -206,13 +210,16 @@ def main(argv=None) -> int:
         vignette=not a.no_vignette, seed=a.seed,
         bg_density=a.bg_density, detail=a.detail, isolate=not a.full_image, print_scale=a.print_scale,
         auto_exposure=not a.no_auto_exposure)
+    vector = Path(a.output).suffix.lower() == ".svg"
     try:
-        out = engrave_portrait(load_photo(a.input), params, verbose=not a.quiet)
-    except (ValueError, FileNotFoundError) as exc:
+        out = engrave_portrait(
+            load_photo(a.input), params, verbose=not a.quiet, regions=load_regions(a), vector=vector)
+        if vector:
+            Path(a.output).write_bytes(out)
+        elif not cv2.imwrite(a.output, out):
+            raise OSError(f"Could not write {a.output}")
+    except (ValueError, OSError, cv2.error) as exc:
         print(exc, file=sys.stderr)
-        return 1
-    if not cv2.imwrite(a.output, out):
-        print(f"Could not write {a.output}", file=sys.stderr)
         return 1
     if not a.quiet:
         print(f"[mellan] wrote {a.output}")

@@ -1,0 +1,20 @@
+{
+  "commit": "baf9b65ad21b9f0b43862d8506946b1f2b011322",
+  "files": {
+    "engraving_core.py": "368966bcb82a211c2f51fd9f6db7a32e95cc9de0e923f1c0e7061243b3b97550",
+    "engraving_svg.py": "dfb70ad00425f635157c0051e3e09d84dfff8fefe5c381b34664eb527f5dc9de",
+    "docs/ENGRAVING_ALGORITHMS.md": "b05c381c7ca9ea529146da519f2d36d7d87af48c1938928ff49ba14b44899473",
+    "tests/browser.py": "27e528d79daf6e59bdeb98bc24ddb24bbcf53d41b3c91175a60e52844aa397d1",
+    "tests/test_studio.py": "784effcee4e6bb4e5981e5fa6725d004ff06f733e0608a6d75a55879e1ec624e",
+    "web/app.js": "df85b00543ce2e61ae7c6e2ee28002feba4f470f6a25938efa96014198de7f02",
+    "web/build.py": "57962b059fad029671c26ab793b37fedfec29c79e36a843f2b4d3f1f5e6538e3",
+    "web/engine.py": "1be6c599ed3634ef6dd30a776b99e8ebd4db803928bbf472e4beeb82d519827b",
+    "web/index.html": "ef9b11d496315f4b9c3b5b072e10fd1fad84c1d728fd9f5b45d9bb82bad716c2",
+    "web/make_icons.py": "93b446bfdbce99d93c40aacd3e3e69d76af946b7074b825fda650225b59c8a78",
+    "web/preview.js": "e914e5ccfa63a01b4692bfbc3ebe2f5dddf5a1e914f8fb576285533bb08ee376",
+    "web/regions.js": "f1518c0c56aec3435833b43c692062132b72ec05db04ca93715e75e4118bfe66",
+    "web/styles.css": "d0f5b3c9c34e6bfe702eefbf8529dbf459ba321d68258ce2ae9cc362d5a44164",
+    "web/sw.js": "ac71e99df367c0c34973d06b70beb9a8d9bbe231f0af1337074ca2ba8371818b",
+    "web/worker.js": "5a407cc39d510285e61649dfb0d3748293236b2fe9af0668875bc13ce4333f3a"
+  }
+}
