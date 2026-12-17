@@ -19,22 +19,35 @@ pip install -r requirements.txt
 python copperplate_engraving.py portrait.jpg engraving.png
 ```
 
-A 1600 px render takes about 3 seconds on a laptop CPU.
+For a sharper print with the same line pattern, keep the working size fixed
+and choose **2× Print** in the app, or use
+
+```bash
+python copperplate_engraving.py portrait.jpg print.png --print-scale 2
+```
+
+Keep `engraving_core.py` beside `copperplate_engraving.py`. Both files are bundled
+into the offline app.
 
 ## Options
 
 | Flag | Default | What it does |
 | :--- | :--- | :--- |
-| `--work-dim` | `1600` | Longest edge of the working canvas (and output) in px |
+| `--work-dim` | `1600` | Longest edge before print scaling, in px |
 | `--line-period` | `7.0` | Primary line spacing in px. Higher means bolder, lower means finer |
 | `--warp-strength` | `18.0` | How strongly the lines bend over the facial relief (px) |
-| `--shadow-lift` | `0.45` | Retinex blend that opens up dark cheeks and clothing |
+| `--shadow-lift` | `0.45` | Local tone recovery that opens up dark cheeks and clothing |
 | `--crosshatch-threshold` | `0.56` | Darkness where the +54° cross-hatch screen starts |
 | `--deep-shadow-threshold` | `0.76` | Darkness where the −62° third screen starts |
 | `--primary-angle` | `-7` | Angle of the main tonal screen (degrees) |
 | `--bg-angle` | `-34` | Angle of the straight background ruling (degrees) |
 | `--burin-noise` | `1.2` | Hand-cut wobble amplitude (px) |
 | `--no-vignette` | off | Keep the full rectangle instead of the oval |
+| `--bg-density` | `0.13` | Ink fraction for background ruling. Set to zero for plain paper |
+| `--detail` | `1.0` | Contrast of fine features, glints and creases (0–2) |
+| `--no-auto-exposure` | off | Leave the input exposure alone before local tone mapping |
+| `--full-image` | off | Process the whole photo without masking the backdrop |
+| `--print-scale` | `1` | Render lines at 1× or 2× the working dimensions |
 | `--seed` | `7` | Seed for the burin-noise field |
 | `-q` | off | Quiet: no progress output |
 
@@ -69,57 +82,51 @@ grey backdrop is masked out while the face, shirt and dark suit (which runs
 off the frame edges) stay in the figure, and it checks the ink coverage of
 the render.
 
+## Choosing a print
+
+**Classic** uses an oval and light diagonal ruling. **Banknote** adds
+fine lines and earlier cross-hatching. **Etching** uses heavier lines
+on a plain rectangular sheet. Turn off *Oval vignette* to keep the corners
+of a tightly cropped portrait. Set *Background ink* to zero for blank paper.
+
+**Isolate subject** uses GrabCut for opaque photographs. It can pick up
+parts of a complex background. Turn it off to keep the scene or supply a
+transparent PNG to use its alpha channel as an exact mask. In Python use
+`load_photo` for cutouts. The older `load_bgr` helper flattens them on white.
+
+**Working size** controls how many lines fit in the portrait. **2× Print**
+keeps that composition, sampling the line geometry at twice the resolution
+on both axes. The default 1600 px design produces a 3200 px print. The web
+app supports up to 4800 px on the long edge. Large exports need more memory.
+The extra pixels sharpen the strokes without inventing photographic detail.
+
 ## How it works
 
-Each tonal layer is a continuous *phase-modulated threshold screen*,
-after Ostromoukhov's *Digital Facial Engraving* (SIGGRAPH 1999). It is not a
-set of traced streamlines, so lines never break, fork or crowd together.
+The shared engine estimates exposure and illumination from the selected
+subject. It limits contrast recovery on nearly flat inputs. The relief,
+curvature and seeded wobble shape the screens. Thin lines and gaps use
+subpixel coverage at the final output resolution.
 
-1. **Masking:** GrabCut on a 500 px proxy separates the figure from the
-   background.
-2. **Tone:** bilateral smoothing, then retinex shadow recovery, unsharp
-   micro-contrast and a DoG crease map.
-3. **Relief warp:** blurred luminance acts as a heightmap. A gentle
-   parabolic arch and low-frequency burin noise are added to it.
-4. **Screens:** three warped triangle-wave screens (−7°, +54°, −62°) are
-   thresholded against darkness, a fourth unwarped screen rules the
-   background, and an oval vignette clips the result.
+MELLAN shares ink between the primary lines and two shadow screens,
+accounting for the area covered by their intersections. Fine creases,
+highlights and a narrow silhouette line keep features clear against the
+background ruling.
 
-For the full write-up, see
-[`docs/ENGRAVING_ALGORITHMS.md`](docs/ENGRAVING_ALGORITHMS.md).
-
-### Implementation notes (where the code refines the design doc)
-
-- **GrabCut seeding:** the box is the documented `(0.05w, 0.03h, 0.90w, 0.96h)`,
-  but it is passed as a mask. The top strip and the side strips beside the
-  head (top 55 %) are hard background, so the backdrop colour model only
-  learns the backdrop. Below shoulder height, an edge pixel is seeded as
-  probable background only if its Lab colour is close to that backdrop;
-  everything else starts as probable foreground. A dark suit cropped by the
-  frame (as in the Obama reference) therefore stays in the figure, while a
-  backdrop that brightens toward the bottom is
-  still masked out. Interior holes are filled, and specks smaller than 2 %
-  of the frame are dropped. If GrabCut fails, a centred ellipse is used.
-- **Determinism:** OpenCV's global RNG, which GrabCut's k-means uses, is
-  seeded before every call. Repeated renders in one process are therefore
-  byte-identical.
-- **Hairline fade:** a screen's coverage fades to zero as its width
-  approaches zero. Gated layers therefore never leave grey seams at line
-  centres.
+See [the algorithm guide](docs/ENGRAVING_ALGORITHMS.md) for the math and
+background.
 
 ## Web app (installable PWA)
 
 `web/` holds an installable, offline-capable web app for MELLAN. It runs **this
 repository's own `copperplate_engraving.py`** in the browser via
 [Pyodide](https://pyodide.org) (CPython, NumPy and OpenCV compiled to
-WebAssembly), inside a Web Worker. The web and CLI renders are the same
-algorithm on the same decoder: on the reference portrait they differ by at
-most one grey level.
+WebAssembly), inside a Web Worker. The CLI and browser use the same
+renderer. OpenCV versions can differ slightly in decoding and segmentation.
 
-- Add a photo by choosing, taking, dropping or pasting it, or share it from
-  the OS share sheet once installed. Live sliders re-render in about 3 s at
-  1600 px, and settings persist between visits.
-- Use Hold to compare, a 100 % zoom, and PNG download or share.
+- Choose, take, drop, paste or share a photo. The worker reuses the prepared
+  photo as you tune the print. Settings persist between visits.
+- Hold to compare, inspect at 100%, then download or share the same lossless
+  grayscale PNG used for the preview.
 - Photos never leave the device. After the first visit (a one-time download
   of about 28 MB), the app works fully offline.
 - Slider defaults are read from the Python dataclass, so the web app and
@@ -139,21 +146,28 @@ Settings → Pages → Source: **GitHub Actions**. The app is then served at
 
 | File | Role |
 | :--- | :--- |
-| `web/config.js` | App name, Python entry points and slider ranges (the only MELLAN-specific file besides `index.html`/manifest/icons) |
+| `web/config.js` | App name, Python entry points and slider ranges (includes preset values) |
 | `web/app.js` | UI: input, controls, preview, export, install and update prompts |
+| `web/preview.js` | Reduces interference patterns when fine lines approach the display resolution |
 | `web/worker.js` | Loads Pyodide and bridges to the Python pipeline |
 | `web/sw.js` | Service worker: offline caches, update hand-off, share target |
 | `web/build.py` | Assembles `_site/` and bundles Pyodide (wheels verified against its lock file) |
 | `web/make_icons.py` | Regenerates the icons by running the pipeline on a lit sphere |
 
-`app.js`, `worker.js`, `sw.js`, `build.py`, `make_icons.py` and `styles.css`
-are identical in MELLAN and WARD; keep them in sync.
+Keep `engraving_core.py`, `tests/browser.py` and the shared web files
+(`app.js`, `preview.js`, `worker.js`, `sw.js`, `build.py`, `make_icons.py` and `styles.css`)
+in sync between MELLAN and WARD.
 
 ## Tests
 
 ```bash
 python -m unittest discover -s tests
 ```
+
+After building, run the optional browser check with Python Playwright and
+Chromium installed (`python tests/browser.py`). It checks both print scales,
+switching photos mid-render, maximum size, and offline reload on a narrow
+viewport. It starts a temporary loopback server.
 
 ## Getting the best results
 
