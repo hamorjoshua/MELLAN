@@ -78,19 +78,32 @@ def resize_to_work_dim(img: np.ndarray, work_dim: int) -> np.ndarray:
                       interpolation=interp)
 
 
-def load_bgr(path: str) -> np.ndarray:
-    img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
-    if img is None:
-        raise FileNotFoundError(f"Could not read image: {path}")
+def to_bgr(img: np.ndarray) -> np.ndarray:
+    """Normalise a decoded image (gray, BGR or BGRA; any depth) to 8-bit BGR.
+
+    Transparent pixels are composited over white paper.
+    """
     if img.dtype != np.uint8:
         img = cv2.normalize(img, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
     if img.ndim == 2:
         img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
     elif img.shape[2] == 4:
-        # Composite transparent pixels over white paper.
         alpha = img[:, :, 3:4].astype(np.float32) / 255.0
         img = (img[:, :, :3].astype(np.float32) * alpha + 255.0 * (1.0 - alpha)).astype(np.uint8)
-    return img
+    return np.ascontiguousarray(img)
+
+
+def load_bgr(path: str) -> np.ndarray:
+    img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        raise FileNotFoundError(f"Could not read image: {path}")
+    if img.ndim == 2 or img.shape[2] == 3:
+        # IMREAD_UNCHANGED ignores EXIF orientation; re-read so phone photos
+        # come out upright (alpha images keep the unchanged read).
+        upright = cv2.imread(path, cv2.IMREAD_COLOR)
+        if upright is not None:
+            img = upright
+    return to_bgr(img)
 
 
 def lowfreq_noise(shape: tuple[int, int], cell: int, rng: np.random.Generator) -> np.ndarray:
