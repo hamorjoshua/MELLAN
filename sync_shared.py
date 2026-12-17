@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent
 LOCK = ROOT / "shared.lock.json"
 SOURCE = "https://github.com/hamorjoshua/WARD.git"
 FILES = (
+    "engraving_form.py", "models/yunet.onnx", "models/yunet.txt", "models/README.md",
     "engraving_core.py", "engraving_svg.py", "docs/ENGRAVING_ALGORITHMS.md",
     "tests/browser.py", "tests/test_studio.py", "web/app.js", "web/build.py",
     "web/engine.py", "web/index.html", "web/make_icons.py", "web/preview.js",

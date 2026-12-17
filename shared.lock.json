@@ -1,20 +1,24 @@
 {
-  "commit": "baf9b65ad21b9f0b43862d8506946b1f2b011322",
+  "commit": "08967fbccbb1add10cf5caf279175675c818dda2",
   "files": {
-    "engraving_core.py": "368966bcb82a211c2f51fd9f6db7a32e95cc9de0e923f1c0e7061243b3b97550",
-    "engraving_svg.py": "dfb70ad00425f635157c0051e3e09d84dfff8fefe5c381b34664eb527f5dc9de",
-    "docs/ENGRAVING_ALGORITHMS.md": "b05c381c7ca9ea529146da519f2d36d7d87af48c1938928ff49ba14b44899473",
-    "tests/browser.py": "27e528d79daf6e59bdeb98bc24ddb24bbcf53d41b3c91175a60e52844aa397d1",
-    "tests/test_studio.py": "784effcee4e6bb4e5981e5fa6725d004ff06f733e0608a6d75a55879e1ec624e",
-    "web/app.js": "df85b00543ce2e61ae7c6e2ee28002feba4f470f6a25938efa96014198de7f02",
-    "web/build.py": "57962b059fad029671c26ab793b37fedfec29c79e36a843f2b4d3f1f5e6538e3",
-    "web/engine.py": "1be6c599ed3634ef6dd30a776b99e8ebd4db803928bbf472e4beeb82d519827b",
-    "web/index.html": "ef9b11d496315f4b9c3b5b072e10fd1fad84c1d728fd9f5b45d9bb82bad716c2",
+    "engraving_form.py": "d9c0e4bd1509451d9631ba8e3bcd5715b903a16a0966ed59e6e0b9b666ceca77",
+    "models/yunet.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    "models/yunet.txt": "2ad92c7a6eb7aebede4e19f5ec4930c8bd9d614dbb8e75be1f740edae346734c",
+    "models/README.md": "68f0f8fe27b4cdd226a86afa0af93e50d53160766c3606e46fb164adac7f5c8d",
+    "engraving_core.py": "9a41f0da6aa26a847f8f359ed8a956054510f62fec839818174df690cd02e405",
+    "engraving_svg.py": "b6ed08a370204a6853bbbcb0c78bfccbbaa0c787cdfdfe4e0c924702959a4e78",
+    "docs/ENGRAVING_ALGORITHMS.md": "b8cafdec885f180d49b8981f26be2d30e2b06f5a4c44add07c04fe156401e0d5",
+    "tests/browser.py": "d9140360da39475f07cf7a7b600c8ba6bd1effd9855fb1bc62724fa4e760dda5",
+    "tests/test_studio.py": "81587c269f0854a4c1d12600a39aacad21769bce30029ca8b269ccf11916a436",
+    "web/app.js": "33a74b699b2e7cfb168a973d3c067fb04ccf9666c1832bf122e58c7cdcbc85e0",
+    "web/build.py": "94e281a7a3238d92ed3a5a3528adb3ac91aec2719342885917686eca9281be14",
+    "web/engine.py": "9e0abd1abe878e4eb04769607847f9b153d8237662cdbf1770f596210e2fd046",
+    "web/index.html": "d371c3f7a0303fb9cab53af0b5539b9fe29603e2b858317bd3fc8c47441bac85",
     "web/make_icons.py": "93b446bfdbce99d93c40aacd3e3e69d76af946b7074b825fda650225b59c8a78",
-    "web/preview.js": "e914e5ccfa63a01b4692bfbc3ebe2f5dddf5a1e914f8fb576285533bb08ee376",
+    "web/preview.js": "006be813c9cbeb9748f0726680815ec50079e59ad58ca6a23a5e03a0efe03045",
     "web/regions.js": "f1518c0c56aec3435833b43c692062132b72ec05db04ca93715e75e4118bfe66",
-    "web/styles.css": "d0f5b3c9c34e6bfe702eefbf8529dbf459ba321d68258ce2ae9cc362d5a44164",
+    "web/styles.css": "4d5cfb1a74e7953bf25ed5512e9b651190936fd2a4a0e3061b71fb4afa92c547",
     "web/sw.js": "ac71e99df367c0c34973d06b70beb9a8d9bbe231f0af1337074ca2ba8371818b",
-    "web/worker.js": "5a407cc39d510285e61649dfb0d3748293236b2fe9af0668875bc13ce4333f3a"
+    "web/worker.js": "d1fa1d97dee0037277b3e70ca18e79f5b4c3dcacb4969f7c0eafed2eb1a0c129"
   }
 }

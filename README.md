@@ -7,8 +7,16 @@ diamond cross-hatching in the shadows, straight diagonal ruling behind the
 figure and an oval vignette. It is named after the 17th-century engraver
 Claude Mellan.
 
-It does not use AI or neural networks. Its output is fully deterministic,
-and it depends only on `numpy` and `opencv-python`. The sister project
+The strokes are generated procedurally. By default, a bundled 233 kB
+[YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet)
+neural network locates five facial landmarks on the device. Turn off
+**Follow face contours** under Advanced or pass `--no-guidance` to skip
+the detector. The app uses the photograph for all tones and facial
+detail. It never uploads a photo or stores landmarks.
+
+[Compare the new and Classic prints](docs/PROOFS.md).
+
+The sister project
 [WARD](https://github.com/hamorjoshua/WARD) renders the inverse style: a
 white-line woodcut / scratchboard print.
 
@@ -35,7 +43,15 @@ follow both edges of a stroke. The PNG scale setting has no effect on SVG.
 python copperplate_engraving.py portrait.jpg print.svg
 ```
 
-Keep `engraving_core.py` and `engraving_svg.py` beside `copperplate_engraving.py`.
+Keep `engraving_core.py`, `engraving_form.py`, `engraving_svg.py` and
+the `models/` folder alongside the renderer. The Python packages are
+NumPy and OpenCV. Without usable landmarks, local direction follows
+the photograph’s edges and broad lighting.
+
+Choose **Ink and paper** or use `--paper` for a textured colour PNG.
+The default raster stays 8-bit grayscale. The Python renderer returns
+a BGR array when paper is enabled. SVG always preserves the clean ink
+geometry, so a single set of controls can produce both masters.
 
 ## Local line direction and spacing
 
@@ -61,6 +77,9 @@ silhouette supplied by a transparent photo.
 
 | Flag | Default | What it does |
 | :--- | :--- | :--- |
+| `--no-guidance` | off | Skip the local face detector |
+| `--paper` | off | Render a colour ink and paper proof for raster output |
+| `--technique` | `mellan` | Choose `mellan`, `banknote`, `etching`, `spiral` or `classic` |
 | `--work-dim` | `1600` | Longest edge before print scaling, in px |
 | `--line-period` | `7.0` | Primary line spacing in px. Higher means bolder, lower means finer |
 | `--warp-strength` | `18.0` | How strongly the lines bend over the facial relief (px) |
@@ -112,10 +131,21 @@ the render.
 
 ## Choosing a print
 
-**Classic** uses an oval and light diagonal ruling. **Banknote** adds
-fine lines and earlier cross-hatching. **Etching** uses heavier lines
-on a plain rectangular sheet. Turn off *Oval vignette* to keep the corners
-of a tightly cropped portrait. Set *Background ink* to zero for blank paper.
+**Mellan** uses long swelling lines and light secondary hatching.
+**Banknote** adds close-set crossings and tiny lozenges in darker cells.
+**Etching** uses coarser lines on a rectangular page. **Classic** keeps
+the original three screens. The app presets also adjust spacing and tone.
+The CLI technique switch leaves those controls independent.
+
+**Spiral** draws one expanding variable-width line. Keep the oval for
+portraits or switch it off for an inscribed circle. The app pauses local
+masks while using Spiral and restores them on leaving it. The CLI rejects
+masks in this mode. The SVG contains one closed outline of the entire
+ribbon. A pen plotter will trace its two edges.
+
+```bash
+python copperplate_engraving.py portrait.jpg spiral.svg --technique spiral --line-period 6 --bg-density 0.065
+```
 
 **Isolate subject** uses GrabCut for opaque photographs. It can pick up
 parts of a complex background. Turn it off to keep the scene or supply a
@@ -200,6 +230,10 @@ Make common edits in WARD. From a MELLAN checkout, run
 or `python sync_shared.py --from-repo ../WARD` to use a local commit.
 Review the diff and run the tests before merging. A change in WARD
 alone cannot silently change an existing MELLAN release.
+
+The [historical print benchmark](https://github.com/hamorjoshua/WARD/tree/main/benchmarks)
+in WARD compares both engines with nine open-access Cleveland Museum of
+Art scans. Its downloads are separate from the PWA.
 
 ## Tests
 

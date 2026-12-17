@@ -123,3 +123,27 @@ class EngravingQuality(unittest.TestCase):
         self.assertEqual(print_[100, 18], 255)
         self.assertEqual(print_[100, 194], 0)
         self.assertEqual(print_[100, 199], 255)
+
+    def test_spiral_is_a_single_outline_at_both_sizes(self):
+        from xml.etree import ElementTree
+        p = replace(self.params, technique="spiral", vignette=True)
+        svg = render(self.ramp, p, vector=True)
+        path = ElementTree.fromstring(svg).find("{*}path").get("d")
+        self.assertEqual((path.count("M"), path.count("Z")), (1, 1))
+        self.assertEqual(svg, render(self.ramp, replace(p, print_scale=2, paper=True), vector=True))
+        small = render(self.ramp, p)
+        large = render(self.ramp, replace(p, print_scale=2))
+        self.assertLess(cv2.absdiff(small, cv2.resize(large, small.shape[::-1],
+                                                       interpolation=cv2.INTER_AREA)).mean(), 5)
+        self.assertGreater(small[:, -150:].mean(), small[:, :150].mean()+40)
+        with self.assertRaises(ValueError):
+            render(self.ramp, p, regions={"hair": core.Region(self.ramp, 15, 0.65)})
+
+    def test_techniques_preserve_distinct_stroke_patterns(self):
+        results = [render(self.ramp, replace(self.params, technique=t)) for t in
+                   ("classic", "banknote", "etching", "mellan", "spiral")]
+        for i, result in enumerate(results):
+            for other in results[:i]:
+                self.assertGreater(cv2.absdiff(result, other).mean(), 0.2)
+        with self.assertRaises(ValueError):
+            render(self.ramp, replace(self.params, technique="unknown"))

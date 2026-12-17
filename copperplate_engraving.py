@@ -6,12 +6,9 @@ Renders a portrait photograph as a continuous relief-warped intaglio
 engraving: black ink lines on white paper, cross-hatched shadows, a straight
 diagonal background ruling and an oval vignette.
 
-Instead of tracing individual streamlines, every layer is a continuous
-phase-modulated threshold screen (after Ostromoukhov, "Digital Facial
-Engraving", SIGGRAPH 1999): an analytic triangle wave evaluated over a
-smoothly warped coordinate field u(x, y) and compared against local tone.
-Lines therefore never break, fork or collide, and their width varies
-continuously with the underlying image.
+The Mellan, Banknote and Etching techniques share a pressure-modulated
+burin. Spiral traces a single expanding curve. Classic retains the earlier
+three continuous screens.
 
 Dependencies: numpy, opencv-python.
 
@@ -31,7 +28,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from engraving_core import (Photo, add_region_args, build_warp, estimate_foreground_mask,
+from engraving_form import eye_detail, flow, impression
+from engraving_core import (Photo, add_region_args, build_warp, coverage, estimate_foreground_mask,
                             gblur, load_bgr, load_photo, load_regions, prepare_photo,
                             print_bands, recover_tones, resize_to_work_dim, smoothstep, subject_center, to_bgr)
 
@@ -60,6 +58,9 @@ class EngravingParams:
     detail: float = 1.0             # local contrast and feature emphasis
     auto_exposure: bool = True      # restore dim or washed-out source tones
     isolate: bool = True            # separate the figure from the backdrop
+    guided: bool = True             # local five-point face guidance
+    paper: bool = False             # textured colour PNG
+    technique: str = "mellan"
     print_scale: int = 1            # re-screen at 1x or 2x without changing the design
 
 
@@ -95,6 +96,122 @@ def screen_widths(darkness, cross_from, deep_from):
     return primary, cross, deep
 
 
+def _pressure(phase, along, pitch, width):
+    """Slow changes in hand pressure down each stroke, coherent across its width."""
+    lane = np.floor(phase / pitch)
+    run = along / pitch
+    variation = np.sin(lane * 5.73 + run * 0.32) + 0.54*np.sin(lane * 2.41 - run * 0.59)
+    weight = width * (1 - width)
+    return phase + 0.033 * pitch * variation * weight, width + 0.105 * variation * weight
+
+
+def _hatching(phase, along, pitch, width):
+    """Stagger the ends of adjacent secondary cuts in lighter shadows."""
+    lane = np.floor(phase / pitch)
+    stagger = np.sin(lane*11.31 + along*(0.36/pitch))
+    gate = smoothstep(-0.78, -0.18, stagger)
+    width = width * (1 + (1 - smoothstep(0.04, 0.28, width)) * (gate*1.31 - 1))
+    return _pressure(phase, along, pitch, width)
+
+
+def _polish(darkness, warp, form, p):
+    """Carry pressure a short distance along each local tangent, sparing features."""
+    # Integrate the width on either side of a point along its local stroke.
+    # Estimate the tangent in strips with a one-row derivative halo.
+    h, w = darkness.shape
+    t = np.deg2rad(p.primary_angle)
+    offset = max(0.85, p.line_period * 0.42)
+    result = np.empty_like(darkness)
+    x = np.arange(w, dtype=np.float32)[None, :]
+    for start in range(0, h, 128):
+        stop = min(h, start + 128)
+        top = max(0, start - 1)
+        section = warp[top:stop+1]
+        rows = slice(start-top, stop-top)
+        dx = cv2.Sobel(section, cv2.CV_32F, 0, 1, scale=0.125)[rows] + np.float32(np.cos(t))
+        dy = -cv2.Sobel(section, cv2.CV_32F, 1, 0, scale=0.125)[rows] - np.float32(np.sin(t))
+        y = np.arange(start, stop, dtype=np.float32)[:, None]
+        mid = darkness[start:stop]
+        total = np.zeros_like(mid)
+        for step in (-offset, offset):
+            side = cv2.remap(darkness, x + dx*step, y + dy*step,
+                             cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            total += (side - mid) * (1 - smoothstep(0.05, 0.23, np.abs(side - mid)))
+        result[start:stop] = mid + 0.32 * total
+    focus = form.field("focus", darkness.shape)
+    return result + focus*(darkness-result)
+
+
+def _spiral(photo, p, darkness, crease, glint, vector):
+    """One Archimedean spiral. Sample pressure once along its centre, then
+    offset both sides radially so adjacent turns always have a gap.
+    """
+    h, w = darkness.shape
+    pitch = p.line_period
+    cx, cy = subject_center(photo.fg), h * 0.5
+    if p.vignette:
+        ax, ay = w * 0.44, h * 0.47
+    else:
+        ax = ay = min(cx, w-cx, cy) * 0.98
+    radius = np.sqrt(ax * ay)
+    if pitch < 1 or radius <= 2 * pitch:
+        raise ValueError("Spiral needs a larger working size or finer spacing.")
+    # A fixed angular sampling per turn keeps opposing edges aligned.
+    # Choose a step no larger than one design pixel at the outside edge.
+    samples = max(64, int(np.ceil(2*np.pi*max(ax, ay))))
+    turns = int(radius / pitch - 0.5)
+    if turns * samples > 12000000 or max(turns, samples+1) >= 32767:
+        raise ValueError("Spiral is too dense. Increase the line spacing.")
+    theta = np.arange(samples, dtype=np.float32) / samples
+    r = (np.arange(turns, dtype=np.float32)[:, None] + theta) * pitch
+    theta = theta * (2*np.pi) + np.deg2rad(np.float32(p.primary_angle))
+    dx = np.cos(theta) * np.float32(ax / radius)
+    dy = np.sin(theta) * np.float32(ay / radius)
+    px, py = cx - 0.5 + r * dx, cy - 0.5 + r * dy
+    def read(field):
+        return cv2.remap(field, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    value = read(darkness)
+    value += (1-value)*read(crease)*0.85
+    value *= 1 - read(glint)*0.88
+    if p.isolate:
+        fg = read(photo.fg)
+        value = value * fg + (1 - fg) * p.bg_density
+    half = pitch * (0.035 + np.clip(value*0.51, 0, 0.43))
+    half *= smoothstep(0, pitch, r) * smoothstep(0, pitch, turns*pitch-r)
+
+    if vector:
+        from engraving_svg import svg_polygons
+
+        def edge(rad):
+            return np.stack([cx + dx*rad, cy + dy*rad], axis=-1).reshape(-1, 2)
+        outline = np.vstack((edge(r+half), edge(r-half)[::-1]))
+        outline = cv2.approxPolyDP(outline, min(0.055, pitch*0.009), True).reshape(-1, 2)
+        return svg_polygons((h, w), [np.rint(outline * 20).astype(np.int32)])
+
+    # Scan-converting a thin polygon with fillPoly inks both edges and
+    # crushes light tones. Instead sample the same pressure by angle and
+    # turn and compute pixel coverage perpendicular to the spiral.
+    seam = np.zeros((turns, 1), np.float32)
+    seam[:-1, 0] = half[1:, 0]
+    widths = np.hstack((half, seam)) * (2 / pitch)
+    wx, wy = np.float32(radius / ax), np.float32(radius / ay)
+    start = np.deg2rad(np.float32(p.primary_angle))
+
+    def paint(band):
+        x = (band.x + 0.5 - cx) * wx
+        y = (band.y + 0.5 - cy) * wy
+        r = np.hypot(x, y)
+        a = np.arctan2(y, x)
+        fraction = ((a - start) / (2*np.pi)) % 1
+        turn = np.floor(r / pitch - fraction + 0.5)
+        width = cv2.remap(widths, fraction * samples, turn, cv2.INTER_LINEAR)
+        distance = 2 * np.abs(r / pitch - fraction - turn)
+        gradient = np.hypot(wx*np.cos(a), wy*np.sin(a))
+        return 1 - coverage(distance, width, 2*gradient / (pitch*band.scale))
+
+    return print_bands((h, w), p.print_scale, paint)
+
+
 def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = False,
                      *, prepared: Photo | None = None,
                      regions=None, vector: bool = False) -> np.ndarray | bytes:
@@ -102,15 +219,38 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
         raise ValueError("work_dim and line_period must be positive")
     if not 0 <= p.shadow_lift <= 1:
         raise ValueError("shadow_lift must be in [0, 1]")
+    if p.print_scale not in (1, 2):
+        raise ValueError("print_scale must be 1 or 2")
+    if p.technique not in ("mellan", "banknote", "etching", "classic", "spiral"):
+        raise ValueError("Unknown technique")
     t0 = time.time()
     rng = np.random.default_rng(p.seed)
-    photo = prepared or prepare_photo(img_bgr, p.work_dim, p.isolate, p.auto_exposure)
+    photo = prepared or prepare_photo(
+        img_bgr, p.work_dim, p.isolate, p.auto_exposure, p.guided and p.technique != "classic")
     h, w = photo.gray.shape
     if verbose:
         print(f"[mellan] {w}x{h} mask done ({time.time() - t0:.2f}s)")
 
     darkness, crease, glint = _plate_fields(photo, p)
     warp = build_warp(photo, p.warp_strength, p.burin_noise, rng)
+    classic = p.technique == "classic"
+    if not classic:
+        form = photo.form(p.guided)
+        eyes = form.field("eyes", (h, w))
+        accent = eye_detail(photo, form)
+        ink = 1 - smoothstep(0.09, 0.37, photo.gray + 0.06*accent)
+        crease = np.maximum(crease, ink*eyes)
+        glint = np.maximum(glint, eyes*smoothstep(0.60, 0.89, photo.gray))
+        del ink, accent, eyes
+        if p.technique == "spiral":
+            if regions:
+                raise ValueError("Spiral uses a single line. Remove the regional masks.")
+            out = _spiral(photo, p, darkness, crease, glint, vector)
+            return impression(out, p.seed, p.print_scale, wood=False) if p.paper and not vector else out
+        warp *= 0.44
+        warp += flow(form, (h, w), p.primary_angle, p.warp_strength)
+        darkness = _polish(darkness, warp, form, p)
+        secondary = flow(form, (h, w), p.secondary_angle, p.warp_strength)
     # The key line and a narrow margin of paper separate the two directions
     # of cutting at the silhouette, even for a pale shirt on a light wall.
     edge = gblur(photo.fg, 3.0)
@@ -120,15 +260,51 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
 
     def paint(band):
         bend = band.sample(warp)
-        widths = screen_widths(band.sample(darkness), p.crosshatch_threshold,
-                               p.deep_shadow_threshold)
-        layers = ((p.primary_angle, 1.00, 1.0), (p.secondary_angle, 1.08, -0.56),
-                  (p.tertiary_angle, 1.15, 0.42))
+        tone = band.sample(darkness)
+        first, cross, deep = screen_widths(tone, p.crosshatch_threshold,
+                                          p.deep_shadow_threshold)
+        if classic:
+            shade = -0.56*bend
+            tool = None
+        else:
+            hair, cloth = band.proxy(form.hair), band.proxy(form.cloth)
+            eyes = band.proxy(form.eyes)
+            material = np.maximum(hair, cloth)
+            # Let a single swelling line carry the flesh tones. Keep
+            # intersections for deeper planes, hair and the weave of fabric.
+            target = 1 - (1-first)*(1-cross)*(1-deep)
+            if p.technique == "mellan":
+                cross *= 0.21 + 0.63*material
+                cross += (target - cross) * material * 0.39 * smoothstep(0.31, 0.69, tone)
+                # Let the lightest planes breathe between long burin cuts.
+                target *= 0.14 + 0.86*smoothstep(0.064, 0.40, target)
+                deep *= 0.22*material
+                cross = np.minimum(target * 0.84, cross)
+            elif p.technique == "etching":
+                deep *= 0.62
+            cross *= 1-eyes
+            deep *= 1-eyes
+            first = np.clip(1 - (1-target)/((1-cross)*(1-deep)), 0, 0.95)
+            shade = -0.88*bend + 0.92*band.sample(secondary)
+            tool = _pressure
+        layers = ((p.primary_angle, 1.00, bend, first),
+                  (p.secondary_angle, 1.08, shade, cross),
+                  (p.tertiary_angle, 1.15, 0.42*bend, deep))
         paper = 1.0
-        for (angle, mult, direction), width in zip(layers, widths):
+        for angle, mult, phase, width in layers:
             if np.any(width):
+                nib = _hatching if not classic and mult != 1 else tool
                 paper = paper * (1 - band.screen(angle, p.line_period * mult,
-                                                 direction * bend, width, softness))
+                                                 phase, width, softness, tool=nib))
+        if p.technique == "banknote" and np.any(cross):
+            # Intersect two narrow half-period-shifted screens. Each dark
+            # lozenge sits in an open cell, including inside a rotated mask.
+            dot = 0.17 * smoothstep(0.075, 0.31, cross)
+            def gap(phase, along, pitch, width):
+                return phase + 0.5*pitch, width
+            a = band.screen(p.primary_angle, p.line_period, bend, dot, tool=gap)
+            b = band.screen(p.secondary_angle, p.line_period*1.08, shade, dot, tool=gap)
+            paper *= 1 - a*b
         paper *= 1 - 0.86 * band.sample(crease)
         paper += (1 - paper) * band.sample(glint) * 0.86
 
@@ -155,7 +331,7 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
     out = print_bands((h, w), p.print_scale, paint, regions=regions, vector=vector)
     if verbose:
         print(f"[mellan] engraving done ({time.time() - t0:.2f}s)")
-    return out
+    return impression(out, p.seed, p.print_scale, wood=False) if p.paper and not vector else out
 
 
 # CLI
@@ -168,6 +344,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("input", help="input portrait image")
     ap.add_argument("output", help="output PNG or SVG path")
     add_region_args(ap)
+    ap.add_argument("--no-guidance", action="store_true", help="disable local face detection")
+    ap.add_argument("--paper", action="store_true", help="simulate ink and paper in the raster output")
+    ap.add_argument("--technique", choices=("mellan", "banknote", "etching", "spiral", "classic"),
+                    default=d.technique, help="copperplate technique")
     ap.add_argument("--work-dim", type=int, default=d.work_dim,
                     help="longest edge before print scaling (default %(default)s)")
     ap.add_argument("--line-period", type=float, default=d.line_period,
@@ -209,6 +389,7 @@ def main(argv=None) -> int:
         primary_angle=a.primary_angle, burin_noise=a.burin_noise,
         vignette=not a.no_vignette, seed=a.seed,
         bg_density=a.bg_density, detail=a.detail, isolate=not a.full_image, print_scale=a.print_scale,
+        guided=not a.no_guidance, paper=a.paper, technique=a.technique,
         auto_exposure=not a.no_auto_exposure)
     vector = Path(a.output).suffix.lower() == ".svg"
     try:
