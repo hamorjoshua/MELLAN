@@ -1,6 +1,10 @@
 """Smoke tests: python -m unittest discover -s tests"""
+from contextlib import redirect_stderr
+from io import StringIO
 import os
+from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
@@ -38,6 +42,19 @@ class CopperplateSmokeTest(unittest.TestCase):
         a = ce.engrave_portrait(self.img, self.params)
         b = ce.engrave_portrait(self.img, self.params)
         self.assertTrue(np.array_equal(a, b))
+
+    def test_cli_reports_nonfinite_setting_without_overwriting_a_print(self):
+        with TemporaryDirectory() as directory:
+            photo = Path(directory) / "input.png"
+            output = Path(directory) / "print.png"
+            self.assertTrue(cv2.imwrite(str(photo), self.img))
+            output.write_bytes(b"existing print")
+            error = StringIO()
+            with redirect_stderr(error):
+                code = ce.main([str(photo), str(output), "--detail", "nan", "-q"])
+            self.assertEqual(code, 1)
+            self.assertIn("detail must be finite", error.getvalue())
+            self.assertEqual(output.read_bytes(), b"existing print")
 
     def test_grayscale_input(self):
         gray = cv2.cvtColor(self.img, cv2.COLOR_BGR2GRAY)

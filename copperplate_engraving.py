@@ -31,7 +31,8 @@ import numpy as np
 from engraving_form import eye_detail, flow, impression
 from engraving_core import (Photo, add_region_args, build_warp, coverage, estimate_foreground_mask,
                             gblur, load_bgr, load_photo, load_regions, prepare_photo,
-                            print_bands, recover_tones, resize_to_work_dim, smoothstep, subject_center, to_bgr)
+                            print_bands, recover_tones, resize_to_work_dim, smoothstep,
+                            subject_center, to_bgr, validate_controls)
 
 
 # --------------------------------------------------------------------------- #
@@ -62,6 +63,17 @@ class EngravingParams:
     paper: bool = False             # textured colour PNG
     technique: str = "mellan"
     print_scale: int = 1            # re-screen at 1x or 2x without changing the design
+
+    def validate(self):
+        validate_controls(self)
+        if not 0 <= self.shadow_lift <= 1:
+            raise ValueError("shadow_lift must be in [0, 1]")
+        if not 0 <= self.detail <= 2:
+            raise ValueError("detail must be in [0, 2]")
+        if self.technique not in ("mellan", "banknote", "etching", "classic", "spiral"):
+            raise ValueError("Unknown technique")
+        if self.technique == "spiral" and self.line_period < 1:
+            raise ValueError("Spiral line spacing must be at least one pixel.")
 
 
 def _plate_fields(photo, p):
@@ -142,6 +154,10 @@ def _polish(darkness, warp, form, p):
     return result + focus*(darkness-result)
 
 
+# Bound the temporary coordinate and tone arrays while sampling the spiral.
+_SPIRAL_BATCH_SAMPLES = 256 * 1024
+
+
 def _spiral(photo, p, darkness, crease, glint, vector):
     """One Archimedean spiral. Sample pressure once along its centre, then
     offset both sides radially so adjacent turns always have a gap.
@@ -154,7 +170,7 @@ def _spiral(photo, p, darkness, crease, glint, vector):
     else:
         ax = ay = min(cx, w-cx, cy) * 0.98
     radius = np.sqrt(ax * ay)
-    if pitch < 1 or radius <= 2 * pitch:
+    if radius <= 2 * pitch:
         raise ValueError("Spiral needs a larger working size or finer spacing.")
     # A fixed angular sampling per turn keeps opposing edges aligned.
     # Choose a step no larger than one design pixel at the outside edge.
@@ -162,38 +178,57 @@ def _spiral(photo, p, darkness, crease, glint, vector):
     turns = int(radius / pitch - 0.5)
     if turns * samples > 12000000 or max(turns, samples+1) >= 32767:
         raise ValueError("Spiral is too dense. Increase the line spacing.")
-    theta = np.arange(samples, dtype=np.float32) / samples
-    r = (np.arange(turns, dtype=np.float32)[:, None] + theta) * pitch
-    theta = theta * (2*np.pi) + np.deg2rad(np.float32(p.primary_angle))
+    fraction = np.arange(samples, dtype=np.float32) / samples
+    theta = fraction * (2*np.pi) + np.deg2rad(np.float32(p.primary_angle))
     dx = np.cos(theta) * np.float32(ax / radius)
     dy = np.sin(theta) * np.float32(ay / radius)
-    px, py = cx - 0.5 + r * dx, cy - 0.5 + r * dy
-    def read(field):
-        return cv2.remap(field, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    value = read(darkness)
-    value += (1-value)*read(crease)*0.85
-    value *= 1 - read(glint)*0.88
-    if p.isolate:
-        fg = read(photo.fg)
-        value = value * fg + (1 - fg) * p.bg_density
-    half = pitch * (0.035 + np.clip(value*0.51, 0, 0.43))
-    half *= smoothstep(0, pitch, r) * smoothstep(0, pitch, turns*pitch-r)
+
+    def half_width(r):
+        px, py = cx - 0.5 + r * dx, cy - 0.5 + r * dy
+
+        def read(field):
+            return cv2.remap(field, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+        value = read(darkness)
+        value += (1-value)*read(crease)*0.85
+        value *= 1 - read(glint)*0.88
+        if p.isolate:
+            fg = read(photo.fg)
+            value = value * fg + (1 - fg) * p.bg_density
+        half = pitch * (0.035 + np.clip(value*0.51, 0, 0.43))
+        half *= smoothstep(0, pitch, r) * smoothstep(0, pitch, turns*pitch-r)
+        return half
+
+    if vector:
+        # Lay out the outward and returning edges in one contiguous polygon.
+        count = turns * samples
+        outline = np.empty((2*count, 2), np.float32)
+        outer = outline[:count].reshape(turns, samples, 2)
+        inner = outline[count:][::-1].reshape(turns, samples, 2)
+    else:
+        widths = np.empty((turns, samples + 1), np.float32)
+
+    batch = max(1, _SPIRAL_BATCH_SAMPLES // samples)
+    for start in range(0, turns, batch):
+        end = min(start + batch, turns)
+        r = (np.arange(start, end, dtype=np.float32)[:, None] + fraction) * pitch
+        half = half_width(r)
+        if vector:
+            for edge, rad in ((outer, r+half), (inner, r-half)):
+                edge[start:end, :, 0] = cx + dx*rad
+                edge[start:end, :, 1] = cy + dy*rad
+        else:
+            widths[start:end, :-1] = half * (2 / pitch)
 
     if vector:
         from engraving_svg import svg_polygons
 
-        def edge(rad):
-            return np.stack([cx + dx*rad, cy + dy*rad], axis=-1).reshape(-1, 2)
-        outline = np.vstack((edge(r+half), edge(r-half)[::-1]))
-        outline = cv2.approxPolyDP(outline, min(0.055, pitch*0.009), True).reshape(-1, 2)
-        return svg_polygons((h, w), [np.rint(outline * 20).astype(np.int32)])
+        polygon = cv2.approxPolyDP(outline, min(0.055, pitch*0.009), True).reshape(-1, 2)
+        return svg_polygons((h, w), [np.rint(polygon * 20).astype(np.int32)])
 
-    # Scan-converting a thin polygon with fillPoly inks both edges and
-    # crushes light tones. Instead sample the same pressure by angle and
-    # turn and compute pixel coverage perpendicular to the spiral.
-    seam = np.zeros((turns, 1), np.float32)
-    seam[:-1, 0] = half[1:, 0]
-    widths = np.hstack((half, seam)) * (2 / pitch)
+    # Interpolate across the seam into the first sample of the next turn.
+    widths[:-1, -1] = widths[1:, 0]
+    widths[-1, -1] = 0
     wx, wy = np.float32(radius / ax), np.float32(radius / ay)
     start = np.deg2rad(np.float32(p.primary_angle))
 
@@ -215,16 +250,10 @@ def _spiral(photo, p, darkness, crease, glint, vector):
 def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = False,
                      *, prepared: Photo | None = None,
                      regions=None, vector: bool = False) -> np.ndarray | bytes:
-    if p.work_dim <= 0 or p.line_period <= 0:
-        raise ValueError("work_dim and line_period must be positive")
-    if not 0 <= p.shadow_lift <= 1:
-        raise ValueError("shadow_lift must be in [0, 1]")
-    if p.print_scale not in (1, 2):
-        raise ValueError("print_scale must be 1 or 2")
-    if p.technique not in ("mellan", "banknote", "etching", "classic", "spiral"):
-        raise ValueError("Unknown technique")
+    p.validate()
+    if p.technique == "spiral" and regions:
+        raise ValueError("Spiral uses a single line. Remove the regional masks.")
     t0 = time.time()
-    rng = np.random.default_rng(p.seed)
     photo = prepared or prepare_photo(
         img_bgr, p.work_dim, p.isolate, p.auto_exposure, p.guided and p.technique != "classic")
     h, w = photo.gray.shape
@@ -232,21 +261,22 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
         print(f"[mellan] {w}x{h} mask done ({time.time() - t0:.2f}s)")
 
     darkness, crease, glint = _plate_fields(photo, p)
-    warp = build_warp(photo, p.warp_strength, p.burin_noise, rng)
     classic = p.technique == "classic"
-    if not classic:
-        form = photo.form(p.guided)
+    spiral = p.technique == "spiral"
+    form = None if classic or (spiral and not p.guided) else photo.form(p.guided)
+    if form is not None and form.points is not None:
         eyes = form.field("eyes", (h, w))
         accent = eye_detail(photo, form)
         ink = 1 - smoothstep(0.09, 0.37, photo.gray + 0.06*accent)
         crease = np.maximum(crease, ink*eyes)
         glint = np.maximum(glint, eyes*smoothstep(0.60, 0.89, photo.gray))
         del ink, accent, eyes
-        if p.technique == "spiral":
-            if regions:
-                raise ValueError("Spiral uses a single line. Remove the regional masks.")
-            out = _spiral(photo, p, darkness, crease, glint, vector)
-            return impression(out, p.seed, p.print_scale, wood=False) if p.paper and not vector else out
+    if spiral:
+        out = _spiral(photo, p, darkness, crease, glint, vector)
+        return impression(out, p.seed, p.print_scale, wood=False) if p.paper and not vector else out
+
+    warp = build_warp(photo, p.warp_strength, p.burin_noise, np.random.default_rng(p.seed))
+    if not classic:
         warp *= 0.44
         warp += flow(form, (h, w), p.primary_angle, p.warp_strength)
         darkness = _polish(darkness, warp, form, p)
