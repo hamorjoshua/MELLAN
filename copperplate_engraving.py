@@ -63,6 +63,8 @@ class EngravingParams:
     paper: bool = False             # textured colour PNG
     technique: str = "mellan"
     print_scale: int = 1            # re-screen at 1x or 2x without changing the design
+    denoise: bool = True            # adapt to sensor grain before recovering contrast
+    midtones: float = 0.0           # darker to lighter, preserving black and white
 
     def validate(self):
         validate_controls(self)
@@ -79,7 +81,7 @@ class EngravingParams:
 def _plate_fields(photo, p):
     """Model broad planes separately from etched creases and point highlights."""
     y = photo.smooth
-    balanced = recover_tones(photo, p.shadow_lift, p.detail)
+    balanced = recover_tones(photo, p.shadow_lift, p.detail, p.midtones)
     balanced = np.power(balanced, 1.0 - 0.40 * p.shadow_lift)
     fine = gblur(photo.gray, 0.85)
     relief = fine - gblur(y, 3.2) + 0.45 * (y - gblur(y, 7.0))
@@ -255,7 +257,7 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
         raise ValueError("Spiral uses a single line. Remove the regional masks.")
     t0 = time.time()
     photo = prepared or prepare_photo(
-        img_bgr, p.work_dim, p.isolate, p.auto_exposure, p.guided and p.technique != "classic")
+        img_bgr, p.work_dim, p.isolate, p.auto_exposure, p.guided and p.technique != "classic", p.denoise)
     h, w = photo.gray.shape
     if verbose:
         print(f"[mellan] {w}x{h} mask done ({time.time() - t0:.2f}s)")
@@ -402,6 +404,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                     help="fraction of background covered by ruling (0 for blank paper)")
     ap.add_argument("--detail", type=float, default=d.detail,
                     help="local contrast and feature emphasis (0 to 2)")
+    ap.add_argument("--midtones", type=float, default=d.midtones,
+                    help="darken or lighten midtones (-1 to 1)")
+    ap.add_argument("--no-denoise", action="store_true", help="skip adaptive grain reduction")
     ap.add_argument("--no-auto-exposure", action="store_true", help="preserve the source exposure")
     ap.add_argument("--full-image", action="store_true", help="skip subject isolation")
     ap.add_argument("--print-scale", type=int, choices=(1, 2), default=d.print_scale,
@@ -420,7 +425,7 @@ def main(argv=None) -> int:
         vignette=not a.no_vignette, seed=a.seed,
         bg_density=a.bg_density, detail=a.detail, isolate=not a.full_image, print_scale=a.print_scale,
         guided=not a.no_guidance, paper=a.paper, technique=a.technique,
-        auto_exposure=not a.no_auto_exposure)
+        auto_exposure=not a.no_auto_exposure, denoise=not a.no_denoise, midtones=a.midtones)
     vector = Path(a.output).suffix.lower() == ".svg"
     try:
         out = engrave_portrait(
