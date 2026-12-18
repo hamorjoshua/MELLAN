@@ -308,7 +308,7 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
                 cross *= 0.21 + 0.63*material
                 cross += (target - cross) * material * 0.39 * smoothstep(0.31, 0.69, tone)
                 # Let the lightest planes breathe between long burin cuts.
-                target *= 0.14 + 0.86*smoothstep(0.064, 0.40, target)
+                target *= 0.14 + 0.86*smoothstep(0.03, 0.26, target)
                 deep *= 0.22*material
                 cross = np.minimum(target * 0.84, cross)
             elif p.technique == "etching":

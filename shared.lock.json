@@ -1,13 +1,13 @@
 {
-  "commit": "ba52d183577a7b1b88100e24c4be861147d829c3",
+  "commit": "6947941a6064596217e03b1ac0bc9cda9f02f29f",
   "files": {
-    "engraving_form.py": "d9c0e4bd1509451d9631ba8e3bcd5715b903a16a0966ed59e6e0b9b666ceca77",
+    "engraving_form.py": "01d10f93a294c4b65be491783b7e5d5b7652d5095408423541c942f973eae514",
     "models/yunet.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
     "models/yunet.txt": "2ad92c7a6eb7aebede4e19f5ec4930c8bd9d614dbb8e75be1f740edae346734c",
     "models/README.md": "68f0f8fe27b4cdd226a86afa0af93e50d53160766c3606e46fb164adac7f5c8d",
     "engraving_core.py": "b17286ead49c90d59be5bd460beae45ed2f504a71e9096dc63b24ca296f5da87",
     "engraving_svg.py": "b6ed08a370204a6853bbbcb0c78bfccbbaa0c787cdfdfe4e0c924702959a4e78",
-    "docs/ENGRAVING_ALGORITHMS.md": "e88a0ca164ef4a798b5ba79b3d8eec81bc66acbb18eb3dcb58bfe0a8d1b801ef",
+    "docs/ENGRAVING_ALGORITHMS.md": "efe0ab9ae439b392faf24be9271c8e0db908c9dd28e4440b0cd5d0a810a17dc4",
     "tests/browser.py": "6b49c51096848ca8bd7d356d6d73327c5c4362a1f0211bf039cd2e4ed48db799",
     "tests/test_studio.py": "846ed1b88870918c84bf05d1ad4de2cc8bebabbb03c6da48d6dac850e18000f6",
     "tests/test_render_edges.py": "9707d277dc692e7cc53717702225183141b2eea0a164b5a48646d1669a8fba48",
