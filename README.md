@@ -187,9 +187,10 @@ curvature and seeded wobble shape the screens. Thin lines and gaps use
 subpixel coverage at the final output resolution.
 
 MELLAN shares ink between the primary lines and two shadow screens,
-accounting for the area covered by their intersections. Fine creases,
-highlights and a narrow silhouette line keep features clear against the
-background ruling. The oval follows the subject horizontally within a
+accounting for the area covered by their intersections. Fine creases
+and highlights keep features clear. No outline is drawn around the
+figure: its tones and the change of line direction against the
+background ruling carry the edge. The oval follows the subject horizontally within a
 45–55% range to preserve the margins.
 
 See [the algorithm guide](docs/ENGRAVING_ALGORITHMS.md) for the math and

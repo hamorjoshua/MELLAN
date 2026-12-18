@@ -283,9 +283,8 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
         warp += flow(form, (h, w), p.primary_angle, p.warp_strength)
         darkness = _polish(darkness, warp, form, p)
         secondary = flow(form, (h, w), p.secondary_angle, p.warp_strength)
-    # The key line and a narrow margin of paper separate the two directions
-    # of cutting at the silhouette, even for a pale shirt on a light wall.
-    edge = gblur(photo.fg, 3.0)
+    # No contour at the silhouette: the change of tone and line direction
+    # between the figure and the background ruling carries the edge.
     center_x = subject_center(photo.fg) if p.vignette else w / 2
     density = np.clip(np.float32(p.bg_density), 0, 1)
     softness = max(p.aa / 0.14, 0.1)
@@ -341,12 +340,9 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
         paper += (1 - paper) * band.sample(glint) * 0.86
 
         fg = band.sample(photo.fg)
-        border = band.sample(edge)
-        key = smoothstep(0.15, 0.42, fg - border)
-        paper *= 1 - key * 0.86
         if p.isolate and density > 0:
-            ruling = band.screen(p.bg_angle, p.line_period * 1.45, 0, density, softness, background=True)
-            background = 1 - ruling * (1 - smoothstep(0.07, 0.40, border))
+            background = 1 - band.screen(p.bg_angle, p.line_period * 1.45, 0, density,
+                                         softness, background=True)
         else:
             background = 1.0
         canvas = fg * paper + (1 - fg) * background
