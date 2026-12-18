@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 
 from engraving_form import eye_detail, flow, impression
-from engraving_core import (Photo, add_region_args, build_warp, coverage, estimate_foreground_mask,
+from engraving_core import (Laser, add_laser_args, laser_from_args, write_print, Photo, add_region_args, build_warp, coverage, estimate_foreground_mask,
                             gblur, load_bgr, load_photo, load_regions, prepare_photo,
                             print_bands, recover_tones, resize_to_work_dim, smoothstep,
                             subject_center, to_bgr, validate_controls)
@@ -160,7 +160,7 @@ def _polish(darkness, warp, form, p):
 _SPIRAL_BATCH_SAMPLES = 256 * 1024
 
 
-def _spiral(photo, p, darkness, crease, glint, vector):
+def _spiral(photo, p, darkness, crease, glint, vector, laser=None):
     """One Archimedean spiral. Sample pressure once along its centre, then
     offset both sides radially so adjacent turns always have a gap.
     """
@@ -241,17 +241,18 @@ def _spiral(photo, p, darkness, crease, glint, vector):
         a = np.arctan2(y, x)
         fraction = ((a - start) / (2*np.pi)) % 1
         turn = np.floor(r / pitch - fraction + 0.5)
-        width = cv2.remap(widths, fraction * samples, turn, cv2.INTER_LINEAR)
+        width = band.printable(cv2.remap(widths, fraction * samples, turn, cv2.INTER_LINEAR), pitch)
         distance = 2 * np.abs(r / pitch - fraction - turn)
         gradient = np.hypot(wx*np.cos(a), wy*np.sin(a))
         return 1 - coverage(distance, width, 2*gradient / (pitch*band.scale))
 
-    return print_bands((h, w), p.print_scale, paint)
+    return print_bands((h, w), p.print_scale, paint, laser=laser)
 
 
 def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = False,
                      *, prepared: Photo | None = None,
-                     regions=None, vector: bool = False) -> np.ndarray | bytes:
+                     regions=None, vector: bool = False,
+                     laser: Laser | None = None) -> np.ndarray | bytes:
     p.validate()
     if p.technique == "spiral" and regions:
         raise ValueError("Spiral uses a single line. Remove the regional masks.")
@@ -274,8 +275,10 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
         glint = np.maximum(glint, eyes*smoothstep(0.60, 0.89, photo.gray))
         del ink, accent, eyes
     if spiral:
-        out = _spiral(photo, p, darkness, crease, glint, vector)
-        return impression(out, p.seed, p.print_scale, wood=False) if p.paper and not vector else out
+        out = _spiral(photo, p, darkness, crease, glint, vector, laser)
+        if laser is not None or vector or not p.paper:
+            return out
+        return impression(out, p.seed, p.print_scale, wood=False)
 
     warp = build_warp(photo, p.warp_strength, p.burin_noise, np.random.default_rng(p.seed))
     if not classic:
@@ -356,10 +359,12 @@ def engrave_portrait(img_bgr: np.ndarray, p: EngravingParams, verbose: bool = Fa
             canvas = 1 - (1 - canvas) * inside
         return canvas
 
-    out = print_bands((h, w), p.print_scale, paint, regions=regions, vector=vector)
+    out = print_bands((h, w), p.print_scale, paint, regions=regions, vector=vector, laser=laser)
     if verbose:
         print(f"[mellan] engraving done ({time.time() - t0:.2f}s)")
-    return impression(out, p.seed, p.print_scale, wood=False) if p.paper and not vector else out
+    if laser is not None or vector or not p.paper:
+        return out
+    return impression(out, p.seed, p.print_scale, wood=False)
 
 
 # CLI
@@ -372,6 +377,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("input", help="input portrait image")
     ap.add_argument("output", help="output PNG or SVG path")
     add_region_args(ap)
+    add_laser_args(ap)
     ap.add_argument("--no-guidance", action="store_true", help="disable local face detection")
     ap.add_argument("--paper", action="store_true", help="simulate ink and paper in the raster output")
     ap.add_argument("--technique", choices=("mellan", "banknote", "etching", "spiral", "classic"),
@@ -424,12 +430,11 @@ def main(argv=None) -> int:
         auto_exposure=not a.no_auto_exposure, denoise=not a.no_denoise, midtones=a.midtones)
     vector = Path(a.output).suffix.lower() == ".svg"
     try:
+        laser = laser_from_args(a)
         out = engrave_portrait(
-            load_photo(a.input), params, verbose=not a.quiet, regions=load_regions(a), vector=vector)
-        if vector:
-            Path(a.output).write_bytes(out)
-        elif not cv2.imwrite(a.output, out):
-            raise OSError(f"Could not write {a.output}")
+            load_photo(a.input), params, verbose=not a.quiet, regions=load_regions(a),
+            vector=vector, laser=laser)
+        write_print(a.output, out, laser)
     except (ValueError, OSError, cv2.error) as exc:
         print(exc, file=sys.stderr)
         return 1
