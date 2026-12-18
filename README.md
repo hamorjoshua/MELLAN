@@ -53,8 +53,9 @@ the photograph’s edges and broad lighting.
 For a laser printer, choose **Printer → Laser** and a print size in the
 app, or pass `--laser` with the long edge in inches. The PNG is pure
 black and white at the printer's 600 dpi. Lines and gaps too fine for
-toner widen to a printable width or drop out, and edges allow for toner
-spread. Print it at 100% (actual size), not fit to page.
+toner widen to a printable width or drop out. Print it at 100% (actual
+size), not fit to page. If your printer prints light, choose **Darker**
+(`--laser-tone darker`). Choose **Lighter** if dark areas fill in.
 
 ```bash
 python copperplate_engraving.py portrait.jpg laser.png --laser 6
@@ -128,6 +129,7 @@ silhouette supplied by a transparent photo.
 | `--print-scale` | `1` | Render lines at 1× or 2× the working dimensions |
 | `--laser` | off | Black-and-white PNG for a laser printer, this many inches on the long edge |
 | `--laser-dpi` | `600` | Printer resolution for `--laser` |
+| `--laser-tone` | `normal` | `lighter` or `darker` lines for printers that print heavy or light |
 | `--seed` | `7` | Seed for the burin-noise field |
 | `-q` | off | Quiet: no progress output |
 
